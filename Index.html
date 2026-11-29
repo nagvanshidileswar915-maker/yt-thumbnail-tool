@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thumbnail Downloader</title>
+<meta name="description" content="Grab YouTube thumbnails, then cover or replace parts of them with your own image.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%23e11d2e'/%3E%3Cpath d='M40 30l32 20-32 20z' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#f2f4f7; --surface:#ffffff; --ink:#151a22; --muted:#5d6675;
+  --line:#dde1e8; --accent:#e11d2e; --accent-ink:#ffffff; --accent-soft:#fdecee;
+  --radius:14px;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#0f1218; --surface:#181d26; --ink:#eef1f6; --muted:#9aa4b5;
+    --line:#2a313e; --accent:#ff4655; --accent-ink:#1a0508; --accent-soft:#2b1519;
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%; scroll-behavior:smooth}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  line-height:1.5; min-height:100vh;
+}
+.wrap{max-width:880px; margin:0 auto; padding:28px 16px 48px}
+header{margin-bottom:22px}
+.brand{display:flex; align-items:center; gap:12px}
+.mark{width:40px; height:40px; border-radius:11px; background:var(--accent); display:grid; place-items:center; flex:none}
+.mark::after{content:""; border-style:solid; border-width:8px 0 8px 14px; border-color:transparent transparent transparent var(--accent-ink); margin-left:3px}
+h1{font-size:1.6rem; line-height:1.15; margin:0; letter-spacing:-.02em; font-weight:800}
+h2{font-size:1.3rem; margin:0 0 4px; letter-spacing:-.01em}
+.sub{margin:10px 0 0; color:var(--muted); max-width:56ch}
+nav{display:flex; gap:8px; margin-top:16px; flex-wrap:wrap}
+nav a{
+  color:var(--ink); text-decoration:none; font-weight:600; font-size:.9rem;
+  border:1.5px solid var(--line); border-radius:999px; padding:7px 14px; background:var(--surface);
+}
+nav a:hover{border-color:var(--ink)}
+section.tool{margin-top:40px; scroll-margin-top:16px}
+section.tool>p{margin:0 0 14px; color:var(--muted)}
+
+.panel{background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:14px}
+.finder{display:flex; flex-direction:column; gap:10px}
+label,.lbl{font-weight:600; font-size:.92rem}
+.row{display:flex; gap:10px; flex-direction:column}
+input[type=text]{
+  width:100%; font:inherit; font-size:1rem; color:var(--ink); background:var(--bg);
+  border:1.5px solid var(--line); border-radius:10px; padding:13px 14px; min-width:0;
+}
+input[type=text]::placeholder{color:var(--muted)}
+input[type=text]:focus{outline:none; border-color:var(--accent)}
+input[aria-invalid=true]{border-color:var(--accent)}
+button,.btn{
+  font:inherit; font-weight:700; font-size:.95rem; cursor:pointer; text-decoration:none;
+  border-radius:10px; padding:12px 18px; border:1.5px solid transparent;
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  transition:transform .08s ease, background .15s ease; text-align:center;
+}
+button:active,.btn:active{transform:scale(.98)}
+:focus-visible{outline:3px solid var(--accent); outline-offset:2px}
+.primary{background:var(--accent); color:var(--accent-ink)}
+.primary:hover{filter:brightness(1.07)}
+.ghost{background:transparent; color:var(--ink); border-color:var(--line)}
+.ghost:hover{border-color:var(--ink)}
+button:disabled{opacity:.45; cursor:not-allowed}
+
+.error,.notice{margin-top:12px; padding:12px 14px; border-radius:10px; font-size:.93rem; background:var(--accent-soft); border-left:4px solid var(--accent)}
+[hidden]{display:none!important}
+
+#results{margin-top:18px; display:grid; gap:16px; grid-template-columns:1fr}
+.card{background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; display:flex; flex-direction:column}
+.card.max{grid-column:1/-1}
+.shot{background:#000; aspect-ratio:16/9; display:grid; place-items:center}
+.card.hq .shot{aspect-ratio:4/3}
+.shot img{width:100%; height:100%; object-fit:cover; display:block}
+.card.hq .shot img{object-fit:contain}
+.missing{color:#c9ced8; font-size:.9rem; padding:16px; text-align:center}
+.meta{padding:12px 14px 4px}
+.meta strong{display:block}
+.meta span{color:var(--muted); font-size:.85rem}
+.actions{display:flex; gap:8px; padding:10px 14px 0}
+.actions>*{flex:1}
+.actions.use{padding:8px 14px 14px}
+
+/* Image Replacer */
+.loaders{display:grid; gap:12px; grid-template-columns:1fr}
+.loader{display:flex; flex-direction:column; gap:8px}
+.loader small{color:var(--muted)}
+input[type=file]{
+  font:inherit; font-size:.9rem; color:var(--muted); width:100%;
+  border:1.5px dashed var(--line); border-radius:10px; padding:10px; background:var(--bg);
+}
+input[type=file]::file-selector-button{
+  font:inherit; font-weight:700; margin-right:10px; padding:8px 12px; border-radius:8px;
+  border:0; background:var(--ink); color:var(--bg); cursor:pointer;
+}
+.stage{margin-top:14px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:10px}
+.canvaswrap{
+  background-image:linear-gradient(45deg,var(--line) 25%,transparent 25%,transparent 75%,var(--line) 75%),
+                   linear-gradient(45deg,var(--line) 25%,transparent 25%,transparent 75%,var(--line) 75%);
+  background-size:16px 16px; background-position:0 0,8px 8px; border-radius:8px; overflow:hidden;
+  display:flex; justify-content:center;
+}
+canvas{display:block; max-width:100%; height:auto; max-height:70vh; width:auto}
+canvas.drag{touch-action:none; cursor:grab}
+.empty{padding:44px 16px; text-align:center; color:var(--muted)}
+.controls{display:grid; gap:12px; grid-template-columns:1fr; margin-top:14px}
+.ctl{display:grid; grid-template-columns:1fr auto; gap:2px 10px; align-items:center}
+.ctl output{font-variant-numeric:tabular-nums; color:var(--muted); font-size:.88rem}
+.ctl input[type=range]{grid-column:1/-1; width:100%; accent-color:var(--accent); height:28px}
+.btnrow{display:flex; gap:8px; flex-wrap:wrap; margin-top:14px}
+.btnrow .primary{flex:2 1 220px}
+.btnrow .ghost{flex:1 1 120px}
+.hint{margin:10px 0 0; font-size:.85rem; color:var(--muted)}
+
+.toast{
+  position:fixed; left:50%; bottom:20px; transform:translateX(-50%);
+  background:var(--ink); color:var(--bg); padding:11px 16px; border-radius:10px;
+  font-size:.9rem; max-width:calc(100% - 32px); z-index:10; text-align:center;
+}
+footer{margin-top:40px; color:var(--muted); font-size:.82rem}
+
+@media (min-width:640px){
+  .wrap{padding-top:48px}
+  h1{font-size:2.1rem}
+  .row{flex-direction:row}
+  .row button{flex:none}
+  #results{grid-template-columns:1fr 1fr}
+  .loaders{grid-template-columns:1fr 1fr}
+  .controls{grid-template-columns:1fr 1fr}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important} html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <div class="brand">
+      <div class="mark" aria-hidden="true"></div>
+      <h1>Thumbnail Downloader</h1>
+    </div>
+    <p class="sub">Get any YouTube thumbnail, then cover or replace parts of it with your own image.</p>
+    <nav aria-label="Sections">
+      <a href="#grabber">Get Thumbnails</a>
+      <a href="#replacer">Image Replacer</a>
+    </nav>
+  </header>
+
+  <section class="tool" id="grabber">
+    <h2>Get Thumbnails</h2>
+    <p>Paste a YouTube video, youtu.be or Shorts link.</p>
+    <form class="panel finder" id="form" novalidate>
+      <label for="url">YouTube link</label>
+      <div class="row">
+        <input type="text" id="url" inputmode="url" autocomplete="off" autocapitalize="off"
+               spellcheck="false" placeholder="https://www.youtube.com/watch?v=..." aria-describedby="err">
+        <button type="submit" class="primary">Get Thumbnails</button>
+      </div>
+      <div class="error" id="err" role="alert" hidden></div>
+    </form>
+    <div id="results" aria-live="polite"></div>
+  </section>
+
+  <section class="tool" id="replacer">
+    <h2>Image Replacer</h2>
+    <p>Load a base image, add your own image on top, then move, resize and fade it to cover or replace a part.</p>
+
+    <div class="panel loaders">
+      <div class="loader">
+        <span class="lbl">Base image</span>
+        <input type="file" id="baseFile" accept="image/*" aria-label="Choose base image">
+        <small>Or press Use in Image Replacer on a thumbnail above.</small>
+      </div>
+      <div class="loader">
+        <span class="lbl">Replacement image</span>
+        <input type="file" id="overFile" accept="image/*" aria-label="Choose replacement image">
+        <small>PNG with transparency works best for cut-outs.</small>
+      </div>
+    </div>
+
+    <div class="notice" id="taintNote" hidden>
+      This thumbnail can be previewed, but your browser blocks exporting it from the canvas. Use Download on the thumbnail, then load that file as the base image to save the final PNG.
+    </div>
+
+    <div class="stage">
+      <div class="empty" id="empty">Load a base image to start editing.</div>
+      <div class="canvaswrap" id="canvasWrap" hidden>
+        <canvas id="canvas" aria-label="Editing canvas"></canvas>
+      </div>
+    </div>
+
+    <div class="panel controls" id="controls" style="margin-top:14px">
+      <div class="ctl"><label for="posX">Horizontal position</label><output id="posXv">50%</output>
+        <input type="range" id="posX" min="0" max="100" value="50" disabled></div>
+      <div class="ctl"><label for="posY">Vertical position</label><output id="posYv">50%</output>
+        <input type="range" id="posY" min="0" max="100" value="50" disabled></div>
+      <div class="ctl"><label for="size">Size (width of image)</label><output id="sizev">40%</output>
+        <input type="range" id="size" min="5" max="200" value="40" disabled></div>
+      <div class="ctl"><label for="opacity">Opacity</label><output id="opacityv">100%</output>
+        <input type="range" id="opacity" min="0" max="100" value="100" disabled></div>
+    </div>
+
+    <div class="btnrow">
+      <button type="button" class="primary" id="exportBtn" disabled>Download Final Image</button>
+      <button type="button" class="ghost" id="resetBtn" disabled>Reset overlay</button>
+      <button type="button" class="ghost" id="removeBtn" disabled>Remove overlay</button>
+    </div>
+    <p class="hint">Tip: drag the replacement image directly on the canvas to move it. Size is a percentage of the base image width.</p>
+  </section>
+
+  <footer>Everything runs in your browser. Your images are never uploaded or stored.</footer>
+</main>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var toastEl = $('toast'), toastTimer;
+  function toast(msg){
+    toastEl.textContent = msg; toastEl.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toastEl.hidden = true; }, 4200);
+  }
+  function smooth(el){
+    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    el.scrollIntoView({behavior: reduce ? 'auto' : 'smooth', block:'start'});
+  }
+
+  /* ============ Thumbnail Grabber ============ */
+  var form = $('form'), input = $('url'), err = $('err'), results = $('results');
+  var SIZES = [
+    {key:'maxresdefault', cls:'max', name:'Max Resolution', dim:'1280 x 720'},
+    {key:'hqdefault',     cls:'hq',  name:'High Quality',   dim:'480 x 360'},
+    {key:'mqdefault',     cls:'mq',  name:'Medium Quality', dim:'320 x 180'}
+  ];
+  var ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+  function extractId(raw){
+    var s = (raw || '').trim();
+    if(!s) return null;
+    if(ID_RE.test(s)) return s;
+    if(!/^[a-z]+:\/\//i.test(s)) s = 'https://' + s;
+    var u;
+    try { u = new URL(s); } catch(e){ return null; }
+    var host = u.hostname.replace(/^(www\.|m\.|music\.)/i, '').toLowerCase();
+    var id = null;
+    if(host === 'youtu.be'){
+      id = u.pathname.split('/')[1];
+    } else if(host === 'youtube.com' || host === 'youtube-nocookie.com'){
+      var parts = u.pathname.split('/').filter(Boolean);
+      if(u.pathname === '/watch'){ id = u.searchParams.get('v'); }
+      else if(['shorts','embed','live','v'].indexOf(parts[0]) > -1){ id = parts[1]; }
+    }
+    return id && ID_RE.test(id) ? id : null;
+  }
+  function showError(msg){
+    err.textContent = msg; err.hidden = false;
+    input.setAttribute('aria-invalid','true');
+    results.innerHTML = '';
+  }
+  function clearError(){ err.hidden = true; input.removeAttribute('aria-invalid'); }
+
+  function download(url, filename){
+    fetch(url).then(function(r){
+      if(!r.ok) throw new Error('bad response');
+      return r.blob();
+    }).then(function(blob){
+      saveBlob(blob, filename);
+      toast('Download started');
+    }).catch(function(){
+      window.open(url, '_blank', 'noopener');
+      toast('Your browser blocked a direct download. The image opened in a new tab: press and hold (or right-click) to save it.');
+    });
+  }
+  function saveBlob(blob, filename){
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 1500);
+  }
+
+  function buildCard(id, size){
+    var url = 'https://i.ytimg.com/vi/' + id + '/' + size.key + '.jpg';
+    var card = document.createElement('article');
+    card.className = 'card ' + size.cls;
+
+    var shot = document.createElement('div'); shot.className = 'shot';
+    var img = new Image();
+    img.alt = size.name + ' thumbnail'; img.loading = 'lazy'; img.src = url;
+    shot.appendChild(img);
+
+    var meta = document.createElement('div'); meta.className = 'meta';
+    meta.innerHTML = '<strong></strong><span></span>';
+    meta.firstChild.textContent = size.name;
+    meta.lastChild.textContent = size.dim + ' px';
+
+    var actions = document.createElement('div'); actions.className = 'actions';
+    var open = document.createElement('a');
+    open.className = 'btn ghost'; open.href = url; open.target = '_blank'; open.rel = 'noopener';
+    open.textContent = 'Open';
+    var dl = document.createElement('button');
+    dl.type = 'button'; dl.className = 'primary'; dl.textContent = 'Download';
+    dl.addEventListener('click', function(){ download(url, id + '-' + size.key + '.jpg'); });
+    actions.appendChild(open); actions.appendChild(dl);
+
+    var useRow = document.createElement('div'); useRow.className = 'actions use';
+    var use = document.createElement('button');
+    use.type = 'button'; use.className = 'ghost'; use.textContent = 'Use in Image Replacer';
+    use.addEventListener('click', function(){ useThumbnail(url); });
+    useRow.appendChild(use);
+
+    img.addEventListener('error', function(){
+      img.remove();
+      var m = document.createElement('div'); m.className = 'missing';
+      m.textContent = size.key === 'maxresdefault'
+        ? 'Max resolution is not available for this video. Try the High Quality version.'
+        : 'This thumbnail is not available.';
+      shot.appendChild(m);
+      open.setAttribute('aria-disabled','true'); open.style.pointerEvents = 'none'; open.style.opacity = '.45';
+      dl.disabled = true; use.disabled = true;
+    });
+
+    card.appendChild(shot); card.appendChild(meta); card.appendChild(actions); card.appendChild(useRow);
+    return card;
+  }
+
+  form.addEventListener('submit', function(e){
+    e.preventDefault(); clearError();
+    if(!input.value.trim()){ showError('Paste a YouTube link first.'); input.focus(); return; }
+    var id = extractId(input.value);
+    if(!id){
+      showError('No video ID found in this link. Use a link like youtube.com/watch?v=..., youtu.be/... or youtube.com/shorts/...');
+      input.focus(); return;
+    }
+    results.innerHTML = '';
+    SIZES.forEach(function(s){ results.appendChild(buildCard(id, s)); });
+    smooth(results);
+  });
+  input.addEventListener('input', clearError);
+
+  /* ============ Image Replacer ============ */
+  var canvas = $('canvas'), ctx = canvas.getContext('2d');
+  var MAX_SIDE = 2400;
+  var base = null, over = null;
+  var st = {x:50, y:50, size:40, opacity:100};
+  var ctl = {x:$('posX'), y:$('posY'), size:$('size'), opacity:$('opacity')};
+  var outs = {x:$('posXv'), y:$('posYv'), size:$('sizev'), opacity:$('opacityv')};
+  var exportBtn = $('exportBtn'), resetBtn = $('resetBtn'), removeBtn = $('removeBtn');
+
+  function overRect(){
+    var w = canvas.width * st.size / 100;
+    var h = w * over.naturalHeight / over.naturalWidth;
+    var cx = canvas.width * st.x / 100, cy = canvas.height * st.y / 100;
+    return {x:cx - w/2, y:cy - h/2, w:w, h:h, cx:cx, cy:cy};
+  }
+  function draw(){
+    if(!base) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(base, 0, 0, canvas.width, canvas.height);
+    if(over){
+      var r = overRect();
+      ctx.globalAlpha = st.opacity / 100;
+      ctx.drawImage(over, r.x, r.y, r.w, r.h);
+      ctx.globalAlpha = 1;
+    }
+  }
+  function syncControls(){
+    ['x','y','size','opacity'].forEach(function(k){
+      ctl[k].value = Math.round(st[k]);
+      outs[k].textContent = Math.round(st[k]) + '%';
+    });
+  }
+  function updateEnabled(){
+    var hasOver = !!over;
+    ['x','y','size','opacity'].forEach(function(k){ ctl[k].disabled = !hasOver; });
+    resetBtn.disabled = removeBtn.disabled = !hasOver;
+    exportBtn.disabled = !base;
+    canvas.classList.toggle('drag', hasOver);
+  }
+  function resetOverlay(){
+    st = {x:50, y:50, size:40, opacity:100};
+    syncControls(); draw();
+  }
+
+  function setBase(img, tainted){
+    base = img;
+    var s = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * s));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * s));
+    $('empty').hidden = true; $('canvasWrap').hidden = false;
+    $('taintNote').hidden = !tainted;
+    updateEnabled(); draw();
+  }
+
+  function readFile(file, cb){
+    if(!file) return;
+    if(!/^image\//.test(file.type)){ toast('Please choose an image file.'); return; }
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function(){ cb(img); setTimeout(function(){ URL.revokeObjectURL(url); }, 2000); };
+    img.onerror = function(){ URL.revokeObjectURL(url); toast('This image could not be opened.'); };
+    img.src = url;
+  }
+
+  $('baseFile').addEventListener('change', function(e){
+    readFile(e.target.files[0], function(img){ setBase(img, false); });
+  });
+  $('overFile').addEventListener('change', function(e){
+    readFile(e.target.files[0], function(img){
+      over = img; resetOverlay(); updateEnabled(); draw();
+      if(!base) toast('Replacement loaded. Now load a base image.');
+    });
+  });
+
+  function useThumbnail(url){
+    toast('Loading thumbnail...');
+    smooth($('replacer'));
+    var img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = function(){ setBase(img, false); toast('Thumbnail loaded as base image'); };
+    img.onerror = function(){
+      var plain = new Image();
+      plain.onload = function(){ setBase(plain, true); toast('Thumbnail loaded for preview'); };
+      plain.onerror = function(){ toast('Could not load this thumbnail. Check your connection and try again.'); };
+      plain.src = url;
+    };
+    img.src = url + '?cb=' + Date.now();
+  }
+
+  ['x','y','size','opacity'].forEach(function(k){
+    ctl[k].addEventListener('input', function(){
+      st[k] = Number(ctl[k].value);
+      outs[k].textContent = st[k] + '%';
+      draw();
+    });
+  });
+  resetBtn.addEventListener('click', resetOverlay);
+  removeBtn.addEventListener('click', function(){
+    over = null; $('overFile').value = ''; resetOverlay(); updateEnabled(); draw();
+  });
+
+  /* drag overlay on canvas */
+  var drag = null;
+  function canvasPoint(e){
+    var r = canvas.getBoundingClientRect();
+    return {x:(e.clientX -
